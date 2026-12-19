@@ -1,0 +1,12 @@
+HANDOVER.md
+.env
+log.txt
+var/
+results/
+.venv/
+__pycache__/
+.pytest_cache/
+.vscode/
+.DS_Store
+kubeconfig*
+initial.md
