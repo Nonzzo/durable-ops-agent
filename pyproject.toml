@@ -2,7 +2,10 @@
 name = "durable-ops-agent"
 version = "0.0.0"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "temporalio>=1.38.0",
+]
 
 [dependency-groups]
 dev = ["pytest"]

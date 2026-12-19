@@ -18,11 +18,12 @@ class UnsafeCluster(Exception):
     pass
 
 
-def _run(kubeconfig: Path, context: str, args: tuple[str, ...], stdin: str | None = None) -> str:
+def _run(kubeconfig: Path, context: str, args: tuple[str, ...], stdin: str | None = None,
+         timeout: float = 120) -> str:
     result = subprocess.run(
         ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context, "--cache-dir", str(VAR / "kube-cache"),
          "-n", NAMESPACE, *args],
-        input=stdin, capture_output=True, text=True, timeout=120,
+        input=stdin, capture_output=True, text=True, timeout=timeout,
     )
     if result.returncode:
         raise RuntimeError(f"kubectl {' '.join(args)}: {result.stderr.strip()}")
@@ -44,7 +45,7 @@ def check_config(config: dict) -> str:
 
 
 class Cluster:
-    def __init__(self, kubeconfig: Path):
+    def __init__(self, kubeconfig: Path, timeout: float = 120):
         if not kubeconfig.is_file():
             raise UnsafeCluster(f"{kubeconfig} does not exist; run `make up`")
         config = json.loads(subprocess.run(
@@ -52,6 +53,7 @@ class Cluster:
             capture_output=True, text=True, check=True, timeout=30,
         ).stdout)
         self.kubeconfig = kubeconfig
+        self.timeout = timeout
         self.context = check_config(config)
         expected = CLUSTER_ID.read_text().strip() if CLUSTER_ID.is_file() else ""
         if not expected or self.identity() != expected:
@@ -61,4 +63,4 @@ class Cluster:
         return _run(self.kubeconfig, self.context, ("get", "namespace", NAMESPACE, "-o", "jsonpath={.metadata.uid}"))
 
     def kubectl(self, *args: str, stdin: str | None = None) -> str:
-        return _run(self.kubeconfig, self.context, args, stdin)
+        return _run(self.kubeconfig, self.context, args, stdin, self.timeout)

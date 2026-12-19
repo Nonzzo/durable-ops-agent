@@ -1,4 +1,4 @@
-.PHONY: up down test prove
+.PHONY: up down test prove prove-durable break temporal worker incident
 
 KUBECONFIG_ADMIN := $(CURDIR)/var/kubeconfig-admin
 
@@ -19,3 +19,18 @@ test:
 
 prove:
 	uv run python -m experiments.rollback_crash
+
+prove-durable:
+	uv run python -m experiments.durable_crash
+
+break:
+	uv run python -c "from experiments.rollback_crash import *; break_service(Cluster(ADMIN_KUBECONFIG), 1)"
+
+temporal:
+	temporal server start-dev --ip 127.0.0.1 --db-filename var/temporal.db
+
+worker:
+	uv run python -m durable.worker --crash "$(CRASH)"
+
+incident:
+	uv run python -m durable.start

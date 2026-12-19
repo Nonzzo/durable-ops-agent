@@ -20,16 +20,49 @@ A simple agent that saves its progress after each step, killed with SIGKILL and 
 Naming the revision avoids the damage but not the confusion: Kubernetes renumbers a restored revision, so the retry
 reports an error for a fix that worked.
 
+## The same kill, with the durable agent
+
+The incident is a Temporal workflow: Temporal saves every finished step, and retries a step whose worker died. Retrying
+is only safe because of how the rollback is written ([durable/rollback.py](durable/rollback.py)). Three runs each,
+all with the same outcome:
+
+| Scenario | Rollback attempts | Changes by the agent | Version left running | Outcome |
+|---|---|---|---|---|
+| No crash | 1 | 1 | good | resolved |
+| Killed before the rollback | 2 | 1 | good | resolved |
+| Killed after the rollback, before recording it | 2 | **1** | **good** | resolved, "already applied by an earlier attempt" |
+| Same kill, and a person redeploys the bad release meanwhile | 2 | 1 | bad | handed to a person |
+
+In the last row the agent stops on purpose: someone changed the release after its fix, so it doesn't overrule them.
+
+The model is scripted for now, and there is no approval step yet, so this must only run on the disposable cluster.
+
 ## Run it
 
-Needs Docker, kind, kubectl and uv.
+Needs Docker, kind, kubectl, uv and the Temporal CLI.
 
 ```
 make up
 make test
 make prove
+make prove-durable
 make down
 ```
 
+To kill it by hand, run `make break`, then use three terminals:
+
+| Terminal | Command |
+|---|---|
+| 1 | `make temporal` |
+| 2 | `make worker CRASH=after-rollback`, and once it dies, `make worker` |
+| 3 | `make incident` |
+
+The retry starts about 20 seconds after the kill, when Temporal gives up on the dead worker. The incident's history is
+at http://127.0.0.1:8233.
+
 `make up` creates a disposable kind cluster named `durable-ops`, using ports 18081-18084 on localhost. Its credentials
-stay in `var/`, and your own kubeconfig is never used.
+stay in `var/`, and your own kubeconfig is never used. To look around with kubectl:
+
+```
+kubectl --kubeconfig var/kubeconfig-admin -n demo get pods
+```

@@ -23,6 +23,30 @@ is still the right guard for the final write.
 Naive, Temporal with a plain `undo`, and Temporal with safe actions. The middle one tests whether Temporal alone is
 enough.
 
+## 7. What each guard in the rollback covers
+| Guard | Failure it stops |
+|---|---|
+| Exact target release (pod template hash) | A retry going back to the wrong release |
+| Expected current release | Acting on a system that has changed since the plan |
+| Key stored on the Deployment, in the same write | A retry undoing someone's later redeploy: the release matches the plan again, so only the key shows we already acted |
+| `resourceVersion` test in the same write | A change between our read and our write, including a paused worker that wakes up late |
+
+No outbox: the change and its key are one write, so there is no gap between them to cover.
+
+Remaining gap: if someone runs `kubectl rollout undo` after our fix, they restore the bad release *and* erase the key. A
+retry in that moment would roll back again. Recording the Deployment's generation in the plan would close it, but would
+also refuse after harmless changes such as autoscaling. To settle with the approval gate in milestone 3.
+
+## 8. One open incident per service
+The workflow ID is the service name, so a repeated alert joins the running incident and two incidents can't change the
+same service at once.
+
+## 9. Steps retry five times, then a person takes over
+Temporal's default is to retry forever. A failed fix also goes to a person: there is no second automatic attempt.
+
+## 10. Only the rollback action exists so far
+Scale and restart come when a test needs them.
+
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,
 so it is broader than "roll back, scale, restart". To be narrowed with an admission policy, or stated in the teardown.
