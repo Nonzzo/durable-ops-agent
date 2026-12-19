@@ -19,3 +19,45 @@ nodes:
       - containerPort: 30084
         hostPort: 18084
         listenAddress: 127.0.0.1
+      - containerPort: 30085
+        hostPort: 18085
+        listenAddress: 127.0.0.1
+      - containerPort: 30086
+        hostPort: 18086
+        listenAddress: 127.0.0.1
+      - containerPort: 30087
+        hostPort: 18087
+        listenAddress: 127.0.0.1
+      - containerPort: 30088
+        hostPort: 18088
+        listenAddress: 127.0.0.1
+      - containerPort: 30089
+        hostPort: 18089
+        listenAddress: 127.0.0.1
+      - containerPort: 30090
+        hostPort: 18090
+        listenAddress: 127.0.0.1
+      - containerPort: 30091
+        hostPort: 18091
+        listenAddress: 127.0.0.1
+      - containerPort: 30092
+        hostPort: 18092
+        listenAddress: 127.0.0.1
+      - containerPort: 30093
+        hostPort: 18093
+        listenAddress: 127.0.0.1
+      - containerPort: 30094
+        hostPort: 18094
+        listenAddress: 127.0.0.1
+      - containerPort: 30095
+        hostPort: 18095
+        listenAddress: 127.0.0.1
+      - containerPort: 30096
+        hostPort: 18096
+        listenAddress: 127.0.0.1
+      - containerPort: 30097
+        hostPort: 18097
+        listenAddress: 127.0.0.1
+      - containerPort: 30098
+        hostPort: 18098
+        listenAddress: 127.0.0.1

@@ -1,7 +1,5 @@
 """Steps that touch the outside world. Temporal may run any of them more than once."""
 
-import os
-import signal
 import time
 
 from temporalio import activity
@@ -10,8 +8,6 @@ from temporalio.exceptions import ApplicationError
 from durable import rollback
 from durable.models import Alert, Evidence, RollbackOrder, RollbackPlan
 from ops.service import failures, settles_to
-
-CRASH_POINTS = ("before-rollback", "after-rollback")
 
 
 def scripted_model(evidence: Evidence) -> dict:
@@ -22,13 +18,8 @@ def scripted_model(evidence: Evidence) -> dict:
 
 
 class IncidentActivities:
-    def __init__(self, cluster, model=scripted_model, crash: str = ""):
-        self.cluster, self.model, self.crash = cluster, model, crash
-
-    def _crash_point(self, name: str) -> None:
-        """For tests: this process kills itself, so it can't hit anything else."""
-        if self.crash == name:
-            os.kill(os.getpid(), signal.SIGKILL)
+    def __init__(self, cluster, model=scripted_model):
+        self.cluster, self.model = cluster, model
 
     @activity.defn
     def investigate(self, alert: Alert) -> Evidence:
@@ -49,13 +40,10 @@ class IncidentActivities:
 
     @activity.defn
     def apply_rollback(self, order: RollbackOrder) -> str:
-        self._crash_point("before-rollback")
         try:
-            result = rollback.rollback(self.cluster, order)
+            return rollback.rollback(self.cluster, order)
         except rollback.StaleState as stale:
             raise ApplicationError(str(stale), type="StaleState", non_retryable=True) from stale
-        self._crash_point("after-rollback")
-        return result
 
     @activity.defn
     def verify(self, alert: Alert) -> bool:

@@ -1,4 +1,4 @@
-.PHONY: up down test prove prove-durable break temporal worker incident
+.PHONY: up down test prove prove-durable matrix break temporal worker incident
 
 KUBECONFIG_ADMIN := $(CURDIR)/var/kubeconfig-admin
 
@@ -22,6 +22,9 @@ prove:
 
 prove-durable:
 	uv run python -m experiments.durable_crash
+
+matrix:
+	uv run python -m experiments.matrix --trials $(or $(TRIALS),1)
 
 break:
 	uv run python -c "from experiments.rollback_crash import *; break_service(Cluster(ADMIN_KUBECONFIG), 1)"

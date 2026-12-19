@@ -27,15 +27,25 @@ SCENARIOS = {
 }
 
 
-def worker(service: str, address: str, crash: str, log) -> subprocess.Popen:
+def worker(service: str, address: str, crash: str, log, module: str = "durable.worker") -> subprocess.Popen:
     return subprocess.Popen(
-        [sys.executable, "-m", "durable.worker", "--service", service, "--address", address, "--crash", crash],
+        [sys.executable, "-m", module, "--service", service, "--address", address, "--crash", crash],
         stdout=log, stderr=log,
     )
 
 
 def deployment(cluster: Cluster, service: str) -> dict:
     return json.loads(cluster.kubectl("get", "deployment", service, "-o", "json"))
+
+
+async def rollback_attempts(handle) -> int:
+    attempts = 0
+    async for event in handle.fetch_history_events():
+        if event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED:
+            step = event.activity_task_scheduled_event_attributes.activity_type.name
+        elif event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED and step == "apply_rollback":
+            attempts = event.activity_task_started_event_attributes.attempt
+    return attempts
 
 
 async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, redeploy: bool, delay: float) -> dict:
@@ -58,12 +68,7 @@ async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, r
         finally:
             process.terminate()
             await asyncio.to_thread(process.wait)
-    attempts = 0
-    async for event in handle.fetch_history_events():
-        if event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED:
-            step = event.activity_task_scheduled_event_attributes.activity_type.name
-        elif event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED and step == "apply_rollback":
-            attempts = event.activity_task_started_event_attributes.attempt
+    attempts = await rollback_attempts(handle)
     after = await asyncio.to_thread(deployment, cluster, service)
     image = after["spec"]["template"]["spec"]["containers"][0]["image"]
     return {
@@ -91,7 +96,7 @@ async def main() -> None:
             return [await trial(cluster, env.client, address, copy, crash, redeploy, args.restart_delay)
                     for _ in range(args.trials)]
 
-        results = await asyncio.gather(*(repeat(copy, *how) for copy, how in zip(COPIES, SCENARIOS.values(), strict=True)))
+        results = await asyncio.gather(*(repeat(copy, *how) for copy, how in zip(COPIES[4:], SCENARIOS.values())))
     print(f"{'scenario':<31}{'trial':<7}{'attempts':<10}{'agent changes':<15}{'final version':<15}outcome")
     for name, trials in zip(SCENARIOS, results, strict=True):
         for number, r in enumerate(trials, 1):

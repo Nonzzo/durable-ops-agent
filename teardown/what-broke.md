@@ -15,3 +15,8 @@
   simultaneous attempts through.
 - **Counting changes by `generation` counts annotations too.** A check reported one change where the agent had made
   none. It was the annotation the check itself had added.
+
+## Milestone 2
+- **One trial gave us the wrong conclusion.** In the first run, Temporal protected a plain `undo` from a frozen worker,
+  and the SDK's logs seemed to explain why. Over 20 trials it failed 7 times. The explanation was true, but only for
+  the first attempt: Temporal had handed the frozen worker a retry as well.

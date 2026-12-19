@@ -35,6 +35,18 @@ all with the same outcome:
 
 In the last row the agent stops on purpose: someone changed the release after its fix, so it doesn't overrule them.
 
+## Is Temporal alone enough?
+
+No. We stopped three agents at the same points, 20 times each. Broken version left running:
+
+| Agent stopped | Naive | Temporal with plain `undo` | Durable |
+|---|---|---|---|
+| Killed while the rollback is being sent | 1 of 20 | 7 of 20 | 0 of 20 |
+| Killed after the rollback, before recording it | 20 of 20 | 20 of 20 | 0 of 20 |
+| Frozen before the rollback, woken later | 20 of 20 | 7 of 20 | 0 of 20 |
+
+The [crash matrix](teardown/crash-matrix.md) has every case, why a frozen worker gets past Temporal, and the limits.
+
 The model is scripted for now, and there is no approval step yet, so this must only run on the disposable cluster.
 
 ## Run it
@@ -46,6 +58,7 @@ make up
 make test
 make prove
 make prove-durable
+make matrix
 make down
 ```
 
@@ -60,7 +73,7 @@ To kill it by hand, run `make break`, then use three terminals:
 The retry starts about 20 seconds after the kill, when Temporal gives up on the dead worker. The incident's history is
 at http://127.0.0.1:8233.
 
-`make up` creates a disposable kind cluster named `durable-ops`, using ports 18081-18084 on localhost. Its credentials
+`make up` creates a disposable kind cluster named `durable-ops`, using ports 18081-18098 on localhost. Its credentials
 stay in `var/`, and your own kubeconfig is never used. To look around with kubectl:
 
 ```

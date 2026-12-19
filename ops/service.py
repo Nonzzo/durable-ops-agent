@@ -4,7 +4,7 @@ import time
 import urllib.error
 import urllib.request
 
-COPIES = (1, 2, 3, 4)  # independent copies of the service, so experiments can run side by side
+COPIES = range(1, 19)  # independent copies of the service, so experiments can run side by side
 
 
 def failures(copy: int, requests: int = 10) -> int:
