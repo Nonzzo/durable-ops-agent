@@ -1,8 +1,11 @@
 """Everything that crosses a step boundary. Typed, so a malformed plan fails before it reaches the cluster."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# The name ends up in kubectl's arguments, so nothing that could be read as an option is allowed.
+Service = Annotated[str, Field(pattern=r"^shop-([1-9]|1[0-8])$")]
 
 
 class Strict(BaseModel):
@@ -10,7 +13,7 @@ class Strict(BaseModel):
 
 
 class Alert(Strict):
-    service: str = Field(pattern=r"^shop-[1-4]$")
+    service: Service
 
 
 class Release(Strict):
@@ -37,7 +40,7 @@ class RollbackPlan(Strict):
 class RollbackOrder(Strict):
     """An exact change to an exact observed state, with a key that the cluster stores alongside the change."""
 
-    service: str
+    service: Service
     deployment_uid: str
     from_template: str
     to_template: str

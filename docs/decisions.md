@@ -21,7 +21,7 @@ is still the right guard for the final write.
 
 ## 6. The crash matrix will compare three agents
 Naive, Temporal with a plain `undo`, and Temporal with safe actions. The middle one tests whether Temporal alone is
-enough.
+enough. It isn't: see the [crash matrix](../teardown/crash-matrix.md).
 
 ## 7. What each guard in the rollback covers
 | Guard | Failure it stops |
@@ -46,6 +46,10 @@ Temporal's default is to retry forever. A failed fix also goes to a person: ther
 
 ## 10. Only the rollback action exists so far
 Scale and restart come when a test needs them.
+
+## 11. Faults are injected in one place, around kubectl
+Every agent talks to the cluster through the same wrapper ([ops/faults.py](../ops/faults.py)), so all are stopped at the
+same points. A process can only stop itself. The unsafe Temporal variant lives in `experiments/`, not in the agent.
 
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,

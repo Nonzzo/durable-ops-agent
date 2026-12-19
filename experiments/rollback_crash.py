@@ -29,7 +29,7 @@ def wait(cluster: Cluster, copy: int) -> None:
 def break_service(cluster: Cluster, copy: int) -> None:
     """Start again from a good release (revision 1) followed by a broken one (revision 2)."""
     cluster.kubectl("delete", "deployment", f"shop-{copy}", "--ignore-not-found", "--cascade=foreground", "--timeout=60s")
-    cluster.kubectl("apply", "-f", "-", stdin=MANIFEST.read_text().replace("COPY", str(copy)))
+    cluster.kubectl("apply", "-f", "-", stdin=MANIFEST.read_text().replace("COPY", str(copy)).replace("NODEPORT", str(30080 + copy)))
     wait(cluster, copy)
     cluster.kubectl("set", "image", f"deployment/shop-{copy}", f"shop={BAD}")
     wait(cluster, copy)
@@ -85,7 +85,7 @@ def main() -> None:
         return [trial(cluster, copy, flags, args.restart_delay) for _ in range(args.trials)]
 
     with ThreadPoolExecutor(len(SCENARIOS)) as pool:
-        pending = {name: pool.submit(run, copy, flags) for copy, (name, flags) in zip(COPIES, SCENARIOS.items(), strict=True)}
+        pending = {name: pool.submit(run, copy, flags) for copy, (name, flags) in zip(COPIES, SCENARIOS.items())}
         for name, future in pending.items():
             for number, result in enumerate(future.result(), 1):
                 print(f"{name:<30}{number:<7}{result['changes']:<9}{result['final']:<15}{result['agent']}", flush=True)
