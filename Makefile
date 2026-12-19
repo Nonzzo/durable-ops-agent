@@ -1,0 +1,21 @@
+.PHONY: up down test prove
+
+KUBECONFIG_ADMIN := $(CURDIR)/var/kubeconfig-admin
+
+up:
+	mkdir -p var
+	docker build -q --build-arg VERSION=1.0.0 --build-arg BROKEN=false -t durable-ops/shop:1.0.0 demo
+	docker build -q --build-arg VERSION=1.1.0 --build-arg BROKEN=true -t durable-ops/shop:1.1.0 demo
+	kind get clusters | grep -qx durable-ops || kind create cluster --config deploy/kind.yaml --kubeconfig $(KUBECONFIG_ADMIN) --wait 90s
+	kind load docker-image --name durable-ops durable-ops/shop:1.0.0 durable-ops/shop:1.1.0
+	uv run python -m ops.setup
+
+down:
+	kind delete cluster --name durable-ops --kubeconfig $(KUBECONFIG_ADMIN)
+	rm -f var/kubeconfig-admin var/kubeconfig-agent var/cluster-id
+
+test:
+	uv run pytest -q
+
+prove:
+	uv run python -m experiments.rollback_crash

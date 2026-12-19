@@ -1,0 +1,64 @@
+"""The only way this project talks to Kubernetes. Refuses anything but its own disposable cluster."""
+
+import json
+import subprocess
+from pathlib import Path
+from urllib.parse import urlparse
+
+VAR = Path(__file__).resolve().parent.parent / "var"
+ADMIN_KUBECONFIG = VAR / "kubeconfig-admin"
+AGENT_KUBECONFIG = VAR / "kubeconfig-agent"
+CLUSTER_ID = VAR / "cluster-id"
+NAMESPACE = "demo"
+ALLOWED_CONTEXTS = frozenset({"kind-durable-ops"})
+LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class UnsafeCluster(Exception):
+    pass
+
+
+def _run(kubeconfig: Path, context: str, args: tuple[str, ...], stdin: str | None = None) -> str:
+    result = subprocess.run(
+        ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context, "--cache-dir", str(VAR / "kube-cache"),
+         "-n", NAMESPACE, *args],
+        input=stdin, capture_output=True, text=True, timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError(f"kubectl {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def check_config(config: dict) -> str:
+    """Return the context name if the kubeconfig can only reach an allowed local cluster."""
+    context = config.get("current-context", "")
+    if context not in ALLOWED_CONTEXTS:
+        raise UnsafeCluster(f"context {context!r} is not on the allowlist")
+    contexts = {c["name"]: c["context"] for c in config["contexts"]}
+    clusters = {c["name"]: c["cluster"] for c in config["clusters"]}
+    cluster = clusters[contexts[context]["cluster"]]
+    host = urlparse(cluster["server"]).hostname
+    if host not in LOOPBACK or cluster.get("proxy-url"):
+        raise UnsafeCluster(f"API server {cluster['server']!r} is not reached directly on loopback")
+    return context
+
+
+class Cluster:
+    def __init__(self, kubeconfig: Path):
+        if not kubeconfig.is_file():
+            raise UnsafeCluster(f"{kubeconfig} does not exist; run `make up`")
+        config = json.loads(subprocess.run(
+            ["kubectl", "config", "view", "--kubeconfig", str(kubeconfig), "-o", "json"],
+            capture_output=True, text=True, check=True, timeout=30,
+        ).stdout)
+        self.kubeconfig = kubeconfig
+        self.context = check_config(config)
+        expected = CLUSTER_ID.read_text().strip() if CLUSTER_ID.is_file() else ""
+        if not expected or self.identity() != expected:
+            raise UnsafeCluster("this is not the cluster that `make up` created")
+
+    def identity(self) -> str:
+        return _run(self.kubeconfig, self.context, ("get", "namespace", NAMESPACE, "-o", "jsonpath={.metadata.uid}"))
+
+    def kubectl(self, *args: str, stdin: str | None = None) -> str:
+        return _run(self.kubeconfig, self.context, args, stdin)

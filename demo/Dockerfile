@@ -1,0 +1,7 @@
+FROM python:3.15-alpine
+ARG VERSION
+ARG BROKEN
+ENV VERSION=$VERSION BROKEN=$BROKEN
+COPY app.py /app.py
+USER 65534
+CMD ["python", "/app.py"]

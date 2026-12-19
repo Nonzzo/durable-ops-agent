@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-COPY
+  namespace: demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shop-COPY
+  strategy:
+    rollingUpdate:
+      maxSurge: 100%
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: shop-COPY
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: shop
+          image: durable-ops/shop:1.0.0
+          imagePullPolicy: Never
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 1
