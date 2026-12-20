@@ -4,6 +4,7 @@ version = "0.0.0"
 requires-python = ">=3.11"
 dependencies = [
     "cryptography>=51.0.1",
+    "prometheus-client>=0.27.0",
     "pydantic>=2.14.4",
     "temporalio>=1.38.0",
 ]

@@ -87,9 +87,10 @@ def test_resolves_an_approved_incident_and_its_history_replays(play):
     asyncio.run(replayer.replay_workflow(played.history))
 
 
-def test_an_incident_opened_by_the_previous_version_still_replays():
-    """Saved from milestone 3, while it waited for approval. Temporal replays it when an upgraded worker picks it up."""
-    saved = (Path(__file__).parent / "histories" / "waiting-m3.json").read_text()
+@pytest.mark.parametrize("version", ["m3", "m4"])
+def test_an_incident_opened_by_an_earlier_version_still_replays(version):
+    """Saved while it waited for approval. Temporal replays it when an upgraded worker picks it up."""
+    saved = (Path(__file__).parent / "histories" / f"waiting-{version}.json").read_text()
     replayer = Replayer(workflows=[IncidentWorkflow], data_converter=pydantic_data_converter)
     asyncio.run(replayer.replay_workflow(WorkflowHistory.from_json("incident-shop-1", saved)))
 

@@ -96,6 +96,28 @@ Temporal rebuilds an open incident by running the current code against its histo
 that is waiting. New steps go behind `workflow.patched(...)`, and CI replays an incident saved from the previous version
 ([tests/histories](../tests/histories)).
 
+## 22. The incident monitor is a separate process that reads Temporal
+A dead worker can't report that it is dead, and Temporal shows nothing wrong: the incident is only waiting. So the
+[monitor](../durable/monitor.py) reads the history itself, and asks every open incident a question every 10 seconds.
+To answer, a worker must fit the incident to the code it runs now. That finds a bad deploy while the incident still
+waits, instead of when someone approves the fix. If the incident has moved on since, both cases give the same answers,
+and only the history shows that the code failed. It changed nothing in the workflow, so open incidents were unaffected.
+
+## 23. Waiting for a person is measured on its own
+It does not count in the agent's duration or success. An expired or rejected request is not an agent failure, and
+refusing to act on a changed system is not a tool error. Waiting has two alerts of its own.
+
+## 24. The agent SLOs come from agent-gateway, with two fixes
+The monitor uses OpenTelemetry's GenAI metric names, so the same rules fit both projects. Two things had to change here:
+how the 8-call limit is written (`8.0`), and quiet times, which made the 30-day budget "not a number". Its limit of 8 tool calls
+fits: an incident makes 5 at most. Every series starts at zero, because `rate()` can't see a series' first value.
+The targets are starting points. With a few incidents a day, one failure breaks a percentage, so rely on the
+alerts about a single incident.
+
+## 25. Long waits are tested by skipping time
+Temporal's test server jumps six days in a moment, and the approval checks use the same clock. This API is marked
+experimental, so only tests use it.
+
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,
 so it is broader than "roll back, scale, restart". Since the agent may also read logs, someone who steals its

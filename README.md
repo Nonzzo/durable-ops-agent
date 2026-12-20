@@ -65,6 +65,13 @@ and the other two need the approver. See [hostile plans](teardown/hostile-plans.
 When the model provider or Kubernetes answers 429 or 503, one incident makes at most 9 model calls, or about 25
 Kubernetes requests, then stops and calls a person. See [storms](teardown/storm.md).
 
+## An approval can take days
+
+While an incident waits, its worker can die or get new code that no longer fits, and Temporal shows nothing wrong. A
+separate monitor asks every open incident a question. In our test an alert fired for both cases within a minute, and the
+[runbook](runbooks/README.md) got both resolved, with one change each. See [stuck incidents](teardown/stuck-incidents.md),
+with the timeline of one incident whose worker was killed twice.
+
 ## Run it
 
 Needs Docker, kind, kubectl, uv and the Temporal CLI.
@@ -77,6 +84,7 @@ make prove-durable
 make matrix
 make prove-approval
 make storm
+make prove-alerts
 make down
 ```
 
@@ -93,6 +101,11 @@ terminals:
 The worker dies just after you approve. The retry starts about 20 seconds later, when Temporal gives up on the dead
 worker. `make audit` shows who did what. The incident's history is
 at http://127.0.0.1:8233.
+
+These commands act on shop-1. Add `SERVICE=shop-2` for another one.
+
+To watch it, run `make incidents` for what is open now and `make timeline` for what happened. For the alerts, keep
+`make monitor` and `make prometheus` running, and open http://127.0.0.1:9091/alerts.
 
 The model is scripted by default, so all of this is free. To use a real one, run
 [agent-gateway](https://github.com/Nonzzo/agent-gateway) on port 8000 and start the worker with

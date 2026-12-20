@@ -34,8 +34,9 @@ def parse_plan(reply: str) -> Plan:
 
 
 class IncidentActivities:
-    def __init__(self, cluster, approvers: Path, audit_log: Path, model=scripted_model):
+    def __init__(self, cluster, approvers: Path, audit_log: Path, model=scripted_model, now=lambda: datetime.now(UTC)):
         self.cluster, self.approvers, self.audit_log, self.model = cluster, approvers, audit_log, model
+        self.now = now  # tests of long waits move it forward
 
     def all(self) -> list:
         return [self.investigate, self.read_logs, self.propose, self.check_decision, self.record, self.apply_rollback,
@@ -79,7 +80,7 @@ class IncidentActivities:
 
     @activity.defn
     def check_decision(self, signed: SignedRequest) -> str | None:
-        return approval.problem(signed.request, signed.decision, approval.load(self.approvers), datetime.now(UTC))
+        return approval.problem(signed.request, signed.decision, approval.load(self.approvers), self.now())
 
     @activity.defn
     def record(self, event: AuditEvent) -> None:
@@ -88,7 +89,7 @@ class IncidentActivities:
     @activity.defn
     def apply_rollback(self, signed: SignedRequest) -> str:
         """Checks the approval again here, next to the write, so no path to the cluster can skip it."""
-        refused = approval.problem(signed.request, signed.decision, approval.load(self.approvers), datetime.now(UTC),
+        refused = approval.problem(signed.request, signed.decision, approval.load(self.approvers), self.now(),
                                    to_act=True)
         try:
             return rollback.rollback(self.cluster, signed.request, refused)

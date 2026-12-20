@@ -44,3 +44,19 @@
   attacker could forge a line that looked like the service's own. A single unreadable byte would also have stopped the
   incident.
 - **The step checker accepted a refused approval.** It looked at whether the check ran, not at what it answered.
+
+## Milestone 5
+- **Our telemetry blamed the wrong thing.** A plan the checks refused was counted as a failed tool step, because we read the
+  innermost error and not the one we had named. The first test of the numbers found it.
+- **A runbook command failed when we followed it.** `temporal workflow terminate` sometimes could not
+  connect to its default address, `localhost`. With `127.0.0.1` it always did. We didn't find out why. The automated
+  test used its own steps, so it had passed.
+- **The runaway alert could never fire.** The copied rules look for `le="8"`, and Prometheus stores `8.0`. Our tests fed
+  the rules made-up numbers for only one of the three SLOs. The same gap hid an error budget that was never a number.
+- **The alert named the wrong cause once someone approved.** Bad code then looks exactly like a missing worker. We had only
+  tested incidents that were still waiting. The first fix made every dead worker look like bad code, which only the
+  run on the real cluster showed.
+- **The runbook always acted on shop-1.** The alert named shop-2, but the commands took no service. A code review found
+  this and the two above.
+- **The experiment's bad deploy never started.** Temporal can't load a workflow from the script being run, so the first run
+  saw a missing worker where we expected wrong code. The monitor was right and the experiment was wrong.

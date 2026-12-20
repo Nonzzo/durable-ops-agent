@@ -1,0 +1,131 @@
+# Unit tests for the alerts: made-up metrics in, expected alerts out.
+rule_files: [incidents.rules.yml, genai-agents.rules.yml]
+evaluation_interval: 10s
+tests:
+  - name: a dead worker pages after 30 seconds, a quick restart doesn't
+    interval: 10s
+    input_series:
+      - series: incident_unanswered{service="shop-1", reason="no_worker"}
+        values: "_ 1x10"
+      - series: incident_unanswered{service="shop-2", reason="no_worker"}
+        values: "_ 1 1 stale _x10"
+      - series: incident_monitor_last_success_timestamp_seconds
+        values: "0+10x20"
+    alert_rule_test:
+      - alertname: IncidentUnanswered
+        eval_time: 20s
+        exp_alerts: []
+      - alertname: IncidentUnanswered
+        eval_time: 60s
+        exp_alerts:
+          - exp_labels: {service: shop-1, reason: no_worker, severity: page}
+            exp_annotations:
+              summary: "shop-1: no worker can continue the open incident (no_worker)"
+              runbook: runbooks/incident-unanswered.md
+  - name: waiting for a person is a ticket first, and never counts as the agent being stuck
+    interval: 1m
+    input_series:
+      - series: incident_stage_seconds{service="shop-1", stage="waiting_for_approval"}
+        values: "0+60x230"
+      - series: incident_approval_seconds_left{service="shop-1"}
+        values: "14400-60x230"
+      - series: incident_monitor_last_success_timestamp_seconds
+        values: "0+60x230"
+    alert_rule_test:
+      - {alertname: ApprovalWaiting, eval_time: 20m, exp_alerts: []}
+      - alertname: ApprovalWaiting
+        eval_time: 40m
+        exp_alerts: &waiting
+          - exp_labels: {service: shop-1, stage: waiting_for_approval, severity: ticket}
+            exp_annotations:
+              summary: "shop-1: a fix has waited 30 minutes for a decision"
+              runbook: runbooks/approval-waiting.md
+      - {alertname: IncidentStuckWorking, eval_time: 200m, exp_alerts: []}
+      - {alertname: ApprovalExpiresSoon, eval_time: 200m, exp_alerts: []}
+      - alertname: ApprovalExpiresSoon
+        eval_time: 215m
+        exp_alerts:
+          - exp_labels: {service: shop-1, severity: page}
+            exp_annotations:
+              summary: "shop-1: the request expires within 30 minutes, and the service is still broken"
+              runbook: runbooks/approval-waiting.md
+  - name: a step that never ends pages
+    interval: 1m
+    input_series:
+      - series: incident_stage_seconds{service="shop-3", stage="working"}
+        values: "0+60x30"
+    alert_rule_test:
+      - {alertname: IncidentStuckWorking, eval_time: 9m, exp_alerts: []}
+      - alertname: IncidentStuckWorking
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels: {service: shop-3, stage: working, severity: page}
+            exp_annotations:
+              summary: "shop-3: the agent has not finished a step for 10 minutes"
+              runbook: runbooks/incident-stuck-working.md
+  - name: a monitor that is gone, or stuck, pages
+    interval: 10s
+    input_series:
+      - series: incident_monitor_last_success_timestamp_seconds
+        values: "0+10x30 300x30"
+    alert_rule_test:
+      - {alertname: IncidentMonitorBlind, eval_time: 5m, exp_alerts: []}
+      - alertname: IncidentMonitorBlind
+        eval_time: 8m
+        exp_alerts: &blind
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "The incident monitor is down or can't read Temporal, so the other alerts can't fire"
+              runbook: runbooks/monitor-blind.md
+      - {alertname: IncidentMonitorBlind, eval_time: 15m, exp_alerts: *blind}
+  - name: a monitor that was killed pages
+    interval: 10s
+    input_series:
+      - series: incident_monitor_last_success_timestamp_seconds
+        values: "0+10x6 stale _x60"
+    alert_rule_test:
+      - {alertname: IncidentMonitorBlind, eval_time: 5m, exp_alerts: *blind}
+  - name: the shared SLO pack understands our metrics
+    interval: 1m
+    input_series:
+      - series: gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_name="durable-ops-agent", gen_ai_agent_invocation_root="true", error_type=""}
+        values: "0x400"
+      - series: gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_name="durable-ops-agent", gen_ai_agent_invocation_root="true", error_type="model_unavailable"}
+        values: "0+1x400"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AgentTaskFailures", alertstate="firing", sloth_severity="page"})
+        eval_time: 2h
+        exp_samples: [{value: 1}]
+  - name: incidents that all need more than 8 tool calls are runaways
+    interval: 1m
+    input_series:
+      - series: gen_ai_invoke_agent_tool_calls_count{gen_ai_agent_name="durable-ops-agent"}
+        values: "0+1x400"
+      - series: gen_ai_invoke_agent_tool_calls_bucket{gen_ai_agent_name="durable-ops-agent", le="8.0"}
+        values: "0x400"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AgentRunaway", alertstate="firing", sloth_severity="page"})
+        eval_time: 2h
+        exp_samples: [{value: 1}]
+  - name: quiet times don't blank the 30-day error budgets
+    interval: 1m
+    input_series:
+      - series: gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_name="durable-ops-agent", gen_ai_agent_invocation_root="true", error_type=""}
+        values: "0x30 1x60"
+      - series: gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_name="durable-ops-agent", gen_ai_agent_invocation_root="true", error_type="not_fixed"}
+        values: "0x90"
+      - series: gen_ai_invoke_agent_tool_calls_count{gen_ai_agent_name="durable-ops-agent"}
+        values: "0x30 1x60"
+      - series: gen_ai_invoke_agent_tool_calls_bucket{gen_ai_agent_name="durable-ops-agent", le="8.0"}
+        values: "0x30 1x60"
+      - series: gen_ai_execute_tool_duration_seconds_count{gen_ai_tool_name="verify", error_type=""}
+        values: "0x30 1x60"
+      - series: gen_ai_execute_tool_duration_seconds_count{gen_ai_tool_name="verify", error_type="failed"}
+        values: "0x90"
+    promql_expr_test:
+      - expr: sum by (sloth_slo) (slo:period_error_budget_remaining:ratio)
+        eval_time: 80m
+        exp_samples:
+          - {labels: '{sloth_slo="task-success"}', value: 1}
+          - {labels: '{sloth_slo="runaway"}', value: 1}
+          - {labels: '{sloth_slo="tool-call-success"}', value: 1}
