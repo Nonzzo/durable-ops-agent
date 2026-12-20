@@ -111,7 +111,8 @@ refusing to act on a changed system is not a tool error. Waiting has two alerts 
 The monitor uses OpenTelemetry's GenAI metric names, so the same rules fit both projects. Two things had to change here:
 how the 8-call limit is written (`8.0`), and quiet times, which made the 30-day budget "not a number". Its limit of 8 tool calls
 fits: an incident makes 5 at most. Every series starts at zero, because `rate()` can't see a series' first value.
-The targets are starting points. With a few incidents a day, one failure breaks a percentage, so rely on the
+The 30-day budget gives a quiet 5 minutes with one incident the same weight as a busy 5 minutes, so it is not a share of
+incidents. The targets are starting points. With a few incidents a day, one failure breaks a percentage, so rely on the
 alerts about a single incident.
 
 ## 25. Long waits are tested by skipping time
@@ -121,5 +122,5 @@ experimental, so only tests use it.
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,
 so it is broader than "roll back, scale, restart". Since the agent may also read logs, someone who steals its
-credentials could make a container print a secret and read it back. So don't keep secrets in that namespace. To be
-narrowed with an admission policy, or stated in the teardown.
+credentials could make a container print a secret and read it back. So don't keep secrets in that namespace. An admission
+policy could narrow it. We haven't built one, and the [teardown](../teardown/README.md) says so.

@@ -1,6 +1,10 @@
 # durable-ops-agent
 
-An incident-response agent that can be killed at any moment and never does the same damage twice. Work in progress.
+An incident-response agent built to be killed at any moment without doing the same damage twice, and the tests that check it.
+
+**Start with the [teardown](teardown/README.md):** what the crash tests showed, and what to check in your own agent. Short
+on time? Read the [one-page case study](teardown/case-study.md). Every mistake on the way, with its fix, is in
+[what broke](teardown/what-broke.md).
 
 ## The problem
 
@@ -41,7 +45,7 @@ No. We stopped three agents at the same points, 20 times each. Broken version le
 
 | Agent stopped | Naive | Temporal with plain `undo` | Durable |
 |---|---|---|---|
-| Killed while the rollback is being sent | 1 of 20 | 7 of 20 | 0 of 20 |
+| Killed while the rollback is being sent | 2 of 20 | 6 of 20 | 0 of 20 |
 | Killed after the rollback, before recording it | 20 of 20 | 20 of 20 | 0 of 20 |
 | Frozen before the rollback, woken later | 20 of 20 | 7 of 20 | 0 of 20 |
 
