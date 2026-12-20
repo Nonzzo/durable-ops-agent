@@ -7,17 +7,20 @@ import json
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from temporalio.client import WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
 from durable import activities, approval, audit
-from durable.activities import IncidentActivities, scripted_model
+from durable.activities import IncidentActivities
 from durable.client import queue, start_incident
+from durable.model import scripted_model
 from durable.models import Alert, ApprovalPolicy, ApprovalRequest, SignedRequest
 from durable.workflow import IncidentWorkflow
 from experiments.approver import pending, send
@@ -84,6 +87,13 @@ def test_resolves_an_approved_incident_and_its_history_replays(play):
     asyncio.run(replayer.replay_workflow(played.history))
 
 
+def test_an_incident_opened_by_the_previous_version_still_replays():
+    """Saved from milestone 3, while it waited for approval. Temporal replays it when an upgraded worker picks it up."""
+    saved = (Path(__file__).parent / "histories" / "waiting-m3.json").read_text()
+    replayer = Replayer(workflows=[IncidentWorkflow], data_converter=pydantic_data_converter)
+    asyncio.run(replayer.replay_workflow(WorkflowHistory.from_json("incident-shop-1", saved)))
+
+
 def test_a_repeated_alert_joins_the_open_incident(play):
     cluster = FakeCluster()
     assert (len(play(cluster, alerts=3).runs), cluster.patches) == (1, 1)
@@ -95,7 +105,7 @@ def test_a_repeated_alert_joins_the_open_incident(play):
 ])
 def test_code_refuses_a_bad_plan_before_asking_anyone(play, plan, detail):
     cluster = FakeCluster()
-    played = play(cluster, decide=None, model=lambda evidence: plan)
+    played = play(cluster, decide=None, model=lambda seen: json.dumps(plan))
     assert played.outcome.status == "needs_human" and detail in played.outcome.detail
     assert cluster.patches == 0
 

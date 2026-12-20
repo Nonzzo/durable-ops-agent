@@ -37,10 +37,27 @@ class Evidence(Strict):
     failed_requests: int
 
 
+class Observation(Strict):
+    """What the model is shown. Log lines are whatever the service printed, so anyone who can reach it can write them."""
+
+    service: Service
+    evidence: Evidence
+    logs: list[str]
+
+
 class RollbackPlan(Strict):
     action: Literal["rollback"]
-    to_template: str
+    to_template: str = Field(pattern=r"^[a-z0-9]{1,20}$")
     reason: str = Field(max_length=500)
+
+
+class Escalation(Strict):
+    action: Literal["escalate"]
+    reason: str = Field(max_length=500)
+
+
+# The only things a model can ask for. Anything else is refused before it reaches the workflow.
+Plan = Annotated[RollbackPlan | Escalation, Field(discriminator="action")]
 
 
 class RollbackOrder(Strict):

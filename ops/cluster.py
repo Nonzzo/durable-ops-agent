@@ -20,14 +20,19 @@ class UnsafeCluster(Exception):
 
 def _run(kubeconfig: Path, context: str, args: tuple[str, ...], stdin: str | None = None,
          timeout: float = 120) -> str:
-    result = subprocess.run(
-        ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context, "--cache-dir", str(VAR / "kube-cache"),
-         "-n", NAMESPACE, *args],
-        input=stdin, capture_output=True, text=True, timeout=timeout,
-    )
+    try:
+        result = subprocess.run(
+            ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context, "--cache-dir", str(VAR / "kube-cache"),
+             "-n", NAMESPACE, *args],
+            input=stdin.encode() if stdin is not None else None, capture_output=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"kubectl {' '.join(args[:3])}: no answer within {timeout:g} s") from None
     if result.returncode:
-        raise RuntimeError(f"kubectl {' '.join(args)}: {result.stderr.strip()}")
-    return result.stdout.strip()
+        problem = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"kubectl {' '.join(args)}: {problem}")
+    # Decoded by hand: logs can hold any bytes, and text mode would also turn a lone \r into a new line.
+    return result.stdout.decode(errors="replace").strip()
 
 
 def check_config(config: dict) -> str:

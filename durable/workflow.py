@@ -2,6 +2,7 @@
 same choices every time: no clock, randomness or I/O here."""
 
 import asyncio
+import json
 from datetime import timedelta
 
 from temporalio import workflow
@@ -9,15 +10,23 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, is_cancelled_exception
 
 with workflow.unsafe.imports_passed_through():
-    from durable.activities import IncidentActivities
+    from durable.activities import MODEL_WAITS, IncidentActivities
     from durable import approval
     from durable.models import (
-        Alert, ApprovalRequest, AuditEvent, Decision, Evidence, Outcome, Reply, RollbackOrder, RollbackPlan, SignedRequest,
+        Alert, ApprovalRequest, AuditEvent, Decision, Escalation, Evidence, Observation, Outcome, Reply, RollbackOrder,
+        RollbackPlan, SignedRequest,
     )
 
 # Temporal's default is to retry forever.
 RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_interval=timedelta(seconds=10), maximum_attempts=5)
 STEP = {"start_to_close_timeout": timedelta(seconds=30), "retry_policy": RETRY}
+# The gateway already tries each call up to three times, so every attempt here can mean three calls to the provider.
+# Few attempts, far apart: after a burst of failures the gateway stops calling that provider for 30 seconds.
+MODEL_STEP = {
+    "start_to_close_timeout": timedelta(seconds=90),
+    "retry_policy": RetryPolicy(initial_interval=MODEL_WAITS[0], backoff_coefficient=MODEL_WAITS[1] / MODEL_WAITS[0],
+                                maximum_attempts=len(MODEL_WAITS) + 1),
+}
 
 
 def refusal(plan: RollbackPlan, evidence: Evidence) -> str | None:
@@ -121,7 +130,15 @@ class IncidentWorkflow:
         if evidence.failed_requests == 0:
             return Outcome(status="no_action", detail="checkout is healthy")
 
-        plan = await workflow.execute_activity_method(IncidentActivities.propose, evidence, **STEP)
+        logs = []
+        # Incidents opened by milestone 3 have no such step, and Temporal must be able to replay them.
+        if workflow.patched("read-logs"):
+            logs = await workflow.execute_activity_method(
+                IncidentActivities.read_logs, args=[alert, evidence.current], **STEP)
+        plan = await workflow.execute_activity_method(
+            IncidentActivities.propose, Observation(service=alert.service, evidence=evidence, logs=logs), **MODEL_STEP)
+        if isinstance(plan, Escalation):
+            return Outcome(status="needs_human", detail=f"the model suggests no rollback: {json.dumps(plan.reason)}")
         if problem := refusal(plan, evidence):
             return Outcome(status="needs_human", detail=problem)
 

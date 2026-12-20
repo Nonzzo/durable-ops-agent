@@ -16,11 +16,13 @@ def template(image, hashed=None):
 class FakeCluster:
     """Behaves like the API server for the two calls we make, including refusing a stale resourceVersion."""
 
-    def __init__(self):
+    def __init__(self, good="g", bad="b", older=None):
         self.version, self.patches, self.after_read = 1, 0, None
         self.deployment = {"metadata": {"uid": "d1", "annotations": {}, "generation": 1}, "spec": {"template": template("bad")},
                            "status": {"observedGeneration": 1}}
-        self.sets = [self._set("g", "good", 1), self._set("b", "bad", 2)]
+        self.sets = [self._set(good, "good", 1), self._set(bad, "bad", 2)]
+        if older:
+            self.sets.append(self._set(older, "older", 0))
 
     @staticmethod
     def _set(name, image, revision):
@@ -42,6 +44,8 @@ class FakeCluster:
             found["metadata"]["annotations"]["deployment.kubernetes.io/revision"] = str(newest.revision + 1)
 
     def kubectl(self, verb, kind, *args):
+        if verb == "logs":
+            return "ERROR checkout failed"
         if verb == "get" and kind == "deployment":
             found = copy.deepcopy(self.deployment)
             found["metadata"]["resourceVersion"] = str(self.version)

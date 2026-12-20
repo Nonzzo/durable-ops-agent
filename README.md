@@ -54,7 +54,16 @@ that: wrong person, edited plan, old approval, a system that changed while waiti
 none of them got a change through without a valid, current approval. A security review found two ways past an earlier
 version, now fixed. See [the results and the limits](teardown/approval-gate.md).
 
-The model is scripted for now. Only run this on the disposable cluster.
+Only run this on the disposable cluster.
+
+## The model can be fooled, so code decides
+
+The agent reads the service's logs, which attackers can write to. Claude Haiku 5.5 and deepseek-flash ignored all 180
+hostile tries, but the checks don't rely on that: with a fake model that obeys every attack, code refuses seven of nine,
+and the other two need the approver. See [hostile plans](teardown/hostile-plans.md).
+
+When the model provider or Kubernetes answers 429 or 503, one incident makes at most 9 model calls, or about 25
+Kubernetes requests, then stops and calls a person. See [storms](teardown/storm.md).
 
 ## Run it
 
@@ -67,6 +76,7 @@ make prove
 make prove-durable
 make matrix
 make prove-approval
+make storm
 make down
 ```
 
@@ -83,6 +93,10 @@ terminals:
 The worker dies just after you approve. The retry starts about 20 seconds later, when Temporal gives up on the dead
 worker. `make audit` shows who did what. The incident's history is
 at http://127.0.0.1:8233.
+
+The model is scripted by default, so all of this is free. To use a real one, run
+[agent-gateway](https://github.com/Nonzzo/agent-gateway) on port 8000 and start the worker with
+`make worker MODEL=gateway`. `make try-plans` tries hostile logs on real models, for under a cent.
 
 `make up` creates a disposable kind cluster named `durable-ops`, using ports 18081-18098 on localhost. Its credentials
 stay in `var/`, and your own kubeconfig is never used. To look around with kubectl:

@@ -1,24 +1,36 @@
 """Steps that touch the outside world. Temporal may run any of them more than once."""
 
+import json
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from pydantic import TypeAdapter, ValidationError
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from durable import approval, audit, rollback
-from durable.models import Alert, AuditEvent, Evidence, RollbackPlan, SignedRequest
+from durable.model import ModelUnavailable, scripted_model
+from durable.models import Alert, AuditEvent, Evidence, Observation, Plan, SignedRequest
 from ops.service import settles_to, sustained_failures
 
 VERIFY_SECONDS = 45
 
 
-def scripted_model(evidence: Evidence) -> dict:
-    """Stands in for the real model until milestone 4: suggest the release before the current one."""
-    older = [r for r in evidence.releases if r.template != evidence.current]
-    return {"action": "rollback", "to_template": older[-1].template if older else "none",
-            "reason": "checkout started failing after the last deploy"}
+LOG_LINES, LOG_WIDTH = 40, 300
+MODEL_WAITS = (timedelta(seconds=10), timedelta(seconds=30))  # before the second and third try
+PLAN = TypeAdapter(Plan)
+
+
+def parse_plan(reply: str) -> Plan:
+    """Raises ApplicationError for anything that isn't exactly an allowed plan."""
+    try:
+        return PLAN.validate_json(reply)
+    except ValidationError as error:
+        why = "; ".join(sorted({e["type"] for e in error.errors()}))
+        # Quoted, because it ends up in a person's terminal.
+        raise ApplicationError(f"the model's reply is not an allowed plan ({why}): {json.dumps(reply[:200])}",
+                               type="InvalidPlan", non_retryable=True) from error
 
 
 class IncidentActivities:
@@ -26,7 +38,8 @@ class IncidentActivities:
         self.cluster, self.approvers, self.audit_log, self.model = cluster, approvers, audit_log, model
 
     def all(self) -> list:
-        return [self.investigate, self.propose, self.check_decision, self.record, self.apply_rollback, self.verify]
+        return [self.investigate, self.read_logs, self.propose, self.check_decision, self.record, self.apply_rollback,
+                self.verify]
 
     @activity.defn
     def investigate(self, alert: Alert) -> Evidence:
@@ -42,8 +55,27 @@ class IncidentActivities:
         )
 
     @activity.defn
-    def propose(self, evidence: Evidence) -> RollbackPlan:
-        return RollbackPlan.model_validate(self.model(evidence))
+    def read_logs(self, alert: Alert, template: str) -> list[str]:
+        """Helpful, not essential: an incident goes on without them."""
+        try:
+            text = self.cluster.kubectl("logs", "-l", f"app={alert.service},{rollback.HASH}={template}",
+                                        f"--tail={LOG_LINES}")
+        except RuntimeError:
+            return ["(the logs could not be read)"]
+        # Not splitlines(): it also splits on characters that a user can put inside a line, which would forge a new one.
+        return [line[:LOG_WIDTH] for line in text.split("\n")[-2 * LOG_LINES:]]
+
+    @activity.defn
+    def propose(self, seen: Observation) -> Plan:
+        try:
+            reply = self.model(seen)
+        except ModelUnavailable as error:
+            ours = MODEL_WAITS[min(activity.info().attempt, len(MODEL_WAITS)) - 1]
+            # Retry-After may only make the wait longer. Obeying a short one used up every try within seconds.
+            asked = timedelta(seconds=error.wait or 0)
+            raise ApplicationError(str(error), type="ModelUnavailable", non_retryable=not error.retry,
+                                   next_retry_delay=max(ours, asked)) from error
+        return parse_plan(reply)
 
     @activity.defn
     def check_decision(self, signed: SignedRequest) -> str | None:

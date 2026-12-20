@@ -1,0 +1,31 @@
+# Scripted and recorded model replies only: no API keys, no cluster, no cost.
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - name: Install the Temporal CLI
+        env:
+          VERSION: 1.10.1
+          SHA256: 4c1500e2ce2d4de136e5fe8852d9b7f82eb62f19b6b383b3e0c040519a9d20b1
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/temporal.tar.gz" "https://github.com/temporalio/cli/releases/download/v$VERSION/temporal_cli_${VERSION}_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/temporal.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/temporal"
+          tar -xzf "$RUNNER_TEMP/temporal.tar.gz" -C "$RUNNER_TEMP/temporal" temporal
+          echo "$RUNNER_TEMP/temporal" >> "$GITHUB_PATH"
+      - run: uv sync --locked
+      - run: uv run pytest -q
