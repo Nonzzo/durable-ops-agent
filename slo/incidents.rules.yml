@@ -1,0 +1,39 @@
+# What needs a person, and how soon. Waiting for approval is not a fault of the agent, so it has its own alerts.
+groups:
+  - name: incidents
+    rules:
+      # Nobody could approve it or continue it: the worker is gone, or its code no longer fits the incident.
+      - alert: IncidentUnanswered
+        expr: max by (service, reason) (incident_unanswered) > 0
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }}: no worker can continue the open incident ({{ $labels.reason }})"
+          runbook: runbooks/incident-unanswered.md
+      # The slowest normal step, a model call with all its retries, takes about 6 minutes.
+      - alert: IncidentStuckWorking
+        expr: incident_stage_seconds{stage="working"} > 600
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }}: the agent has not finished a step for 10 minutes"
+          runbook: runbooks/incident-stuck-working.md
+      - alert: ApprovalWaiting
+        expr: incident_stage_seconds{stage="waiting_for_approval"} > 1800
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }}: a fix has waited 30 minutes for a decision"
+          runbook: runbooks/approval-waiting.md
+      - alert: ApprovalExpiresSoon
+        expr: incident_approval_seconds_left < 1800 and on (service) incident_stage_seconds{stage="waiting_for_approval"} > 60
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }}: the request expires within 30 minutes, and the service is still broken"
+          runbook: runbooks/approval-waiting.md
+      # Without this, a dead monitor looks the same as no incidents.
+      - alert: IncidentMonitorBlind
+        expr: time() - incident_monitor_last_success_timestamp_seconds > 60 or absent(incident_monitor_last_success_timestamp_seconds)
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "The incident monitor is down or can't read Temporal, so the other alerts can't fire"
+          runbook: runbooks/monitor-blind.md

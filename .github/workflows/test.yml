@@ -29,3 +29,4 @@ jobs:
           echo "$RUNNER_TEMP/temporal" >> "$GITHUB_PATH"
       - run: uv sync --locked
       - run: uv run pytest -q
+      - run: make slo-check
