@@ -47,7 +47,14 @@ No. We stopped three agents at the same points, 20 times each. Broken version le
 
 The [crash matrix](teardown/crash-matrix.md) has every case, why a frozen worker gets past Temporal, and the limits.
 
-The model is scripted for now, and there is no approval step yet, so this must only run on the disposable cluster.
+## Nothing changes without a signed approval
+
+A person approves one exact change to one exact state, and the approval expires. We ran 15 scenarios against
+that: wrong person, edited plan, old approval, a system that changed while waiting, and more. In the current version,
+none of them got a change through without a valid, current approval. A security review found two ways past an earlier
+version, now fixed. See [the results and the limits](teardown/approval-gate.md).
+
+The model is scripted for now. Only run this on the disposable cluster.
 
 ## Run it
 
@@ -59,18 +66,22 @@ make test
 make prove
 make prove-durable
 make matrix
+make prove-approval
 make down
 ```
 
-To kill it by hand, run `make break`, then use three terminals:
+To try it by hand, create your approver key once with `make approver NAME=yourname`, run `make break`, then use four
+terminals:
 
 | Terminal | Command |
 |---|---|
 | 1 | `make temporal` |
 | 2 | `make worker CRASH=after-rollback`, and once it dies, `make worker` |
 | 3 | `make incident` |
+| 4 | `make approve NAME=yourname` (or `make reject`) |
 
-The retry starts about 20 seconds after the kill, when Temporal gives up on the dead worker. The incident's history is
+The worker dies just after you approve. The retry starts about 20 seconds later, when Temporal gives up on the dead
+worker. `make audit` shows who did what. The incident's history is
 at http://127.0.0.1:8233.
 
 `make up` creates a disposable kind cluster named `durable-ops`, using ports 18081-18098 on localhost. Its credentials

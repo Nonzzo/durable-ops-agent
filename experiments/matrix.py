@@ -22,6 +22,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from durable.client import start_incident
 from durable.models import Alert
+from experiments.approver import Approver
 from experiments.durable_crash import deployment, rollback_attempts, worker
 from experiments.rollback_crash import GOOD, break_service
 from ops.cluster import ADMIN_KUBECONFIG, VAR, Cluster
@@ -84,11 +85,13 @@ async def run_naive(copy: int, fault: str, log) -> tuple[str, int | None]:
             process.wait()
 
 
-async def run_temporal(copy: int, fault: str, log, client, address: str, module: str) -> tuple[str, int]:
+async def run_temporal(copy: int, fault: str, log, client, address: str, module: str,
+                       approver: Approver) -> tuple[str, int]:
     service = f"shop-{copy}"
     started = [worker(service, address, fault, log, module)]
     try:
         handle = await start_incident(client, Alert(service=service))
+        approved = asyncio.create_task(approver.approve(handle))
         paused = fault.startswith("pause")
         if fault:
             await stopped(started[0], paused)
@@ -96,6 +99,7 @@ async def run_temporal(copy: int, fault: str, log, client, address: str, module:
             started.append(worker(service, address, "", log, module))
         try:
             outcome = await asyncio.wait_for(handle.result(), 150)
+            await approved
             said = {"resolved": "fixed", "needs_human": "not fixed"}.get(outcome.status, outcome.status)
         except TimeoutError:
             said = "nothing"
@@ -110,7 +114,7 @@ async def run_temporal(copy: int, fault: str, log, client, address: str, module:
             process.wait()
 
 
-async def trial(cluster: Cluster, env, agent: str, point: str, delay: float | None, copy: int) -> dict:
+async def trial(cluster: Cluster, env, approver: Approver, agent: str, point: str, delay: float | None, copy: int) -> dict:
     service = f"shop-{copy}"
     await asyncio.to_thread(break_service, cluster, copy)
     before = await asyncio.to_thread(deployment, cluster, service)
@@ -121,7 +125,7 @@ async def trial(cluster: Cluster, env, agent: str, point: str, delay: float | No
         else:
             module = "durable.worker" if agent == "durable" else "experiments.undo_worker"
             address = env.client.service_client.config.target_host
-            said, attempts = await run_temporal(copy, fault, log, env.client, address, module)
+            said, attempts = await run_temporal(copy, fault, log, env.client, address, module, approver)
     after = await asyncio.to_thread(deployment, cluster, service)
     healthy = after["spec"]["template"]["spec"]["containers"][0]["image"] == GOOD
     if not await asyncio.to_thread(settles_to, copy, healthy):
@@ -149,16 +153,18 @@ def summarise(results: list[dict]) -> str:
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--trials", type=int, default=1, help="trials for each agent at each point")
+    parser.add_argument("--agent", choices=AGENTS, help="only this agent")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
 
     chance = random.Random(args.seed)
     plan = [(agent, point, window and round(chance.uniform(0, window), 3))
-            for _ in range(args.trials) for point, window in POINTS.items() for agent in AGENTS]
+            for _ in range(args.trials) for point, window in POINTS.items() for agent in AGENTS if args.agent in (None, agent)]
     chance.shuffle(plan)  # so that load on the laptop affects every agent alike
     total = len(plan)
     cluster = Cluster(ADMIN_KUBECONFIG)
     issue_agent_kubeconfig(cluster)
+    approver = Approver()
     RESULTS.mkdir(exist_ok=True)
     output = RESULTS / f"matrix-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     results, failed = [], []
@@ -170,7 +176,7 @@ async def main() -> None:
             while plan:
                 agent, point, delay = plan.pop()
                 try:
-                    result = await trial(cluster, env, agent, point, delay, copy)
+                    result = await trial(cluster, env, approver, agent, point, delay, copy)
                 except Exception as error:  # a trial that could not be judged is reported, never counted as a pass
                     failed.append(f"{agent}, {point}: {error}")
                     continue

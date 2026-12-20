@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from durable.models import Alert, RollbackOrder
 
-ORDER = {"deployment_uid": "d", "from_template": "b", "to_template": "g", "key": "k"}
+ORDER = {"deployment_uid": "d", "from_template": "b", "from_revision": 2, "to_template": "g", "key": "k"}
 
 
 @pytest.mark.parametrize("service", ["--kubeconfig=/tmp/evil", "-A", "shop-19", "shop-1 -A", "shop-1\n", ""])
