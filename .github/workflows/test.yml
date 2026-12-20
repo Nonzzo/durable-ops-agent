@@ -17,8 +17,15 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.15"
-      - uses: temporalio/setup-temporal@26f3e7e3af928591cb0d53b9107aef27268dfa41 # v0.1.0
-        with:
-          version: v1.10.1
+      - name: Install the Temporal CLI
+        env:
+          VERSION: 1.10.1
+          SHA256: 4c1500e2ce2d4de136e5fe8852d9b7f82eb62f19b6b383b3e0c040519a9d20b1
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/temporal.tar.gz" "https://github.com/temporalio/cli/releases/download/v$VERSION/temporal_cli_${VERSION}_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/temporal.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/temporal"
+          tar -xzf "$RUNNER_TEMP/temporal.tar.gz" -C "$RUNNER_TEMP/temporal" temporal
+          echo "$RUNNER_TEMP/temporal" >> "$GITHUB_PATH"
       - run: uv sync --locked
       - run: uv run pytest -q
