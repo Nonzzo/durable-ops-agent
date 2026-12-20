@@ -70,6 +70,34 @@ that, a person has to look again.
 Temporal's own history is deleted after a retention period, so it can't be the audit record. No record of the
 approval, no change.
 
+## 16. The model proposes, code decides
+The model returns a plan of one of two kinds: roll back to a named release, or call a person. Anything else is refused
+by code, and the prompt is not counted as a defence. See [hostile plans](../teardown/hostile-plans.md).
+
+## 17. A bad plan is not retried, a busy model is
+Asking again after a malformed or hostile reply gives an attacker more tries. It goes to a person. Overload is retried
+3 times, at least 10 and then 30 seconds apart: the gateway stops calling a failing provider for 30 seconds.
+
+## 18. The agent may read logs
+A model needs evidence, so the agent's role can now list pods and read their logs in its own namespace. It can't delete
+anything or ask for a secret directly, but see the known limit below. If the logs can't be read, the incident goes on
+without them.
+
+## 19. CI uses recorded replies, not live models
+CI needs no keys, costs nothing and can't fail because a provider is down. The replies in `tests/replies.json` came from
+Claude Haiku 5.5 and deepseek-flash. They go stale when the prompt changes: run `make try-plans` again then.
+
+## 20. Tests check the path, not only the result
+An agent can reach the right state the wrong way, for example by writing before approval. The rules in
+[experiments/trajectory.py](../experiments/trajectory.py) read Temporal's history, so they can judge any run.
+
+## 21. Workflow changes must keep open incidents working
+Temporal rebuilds an open incident by running the current code against its history, so a new step breaks every incident
+that is waiting. New steps go behind `workflow.patched(...)`, and CI replays an incident saved from the previous version
+([tests/histories](../tests/histories)).
+
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,
-so it is broader than "roll back, scale, restart". To be narrowed with an admission policy, or stated in the teardown.
+so it is broader than "roll back, scale, restart". Since the agent may also read logs, someone who steals its
+credentials could make a container print a secret and read it back. So don't keep secrets in that namespace. To be
+narrowed with an admission policy, or stated in the teardown.

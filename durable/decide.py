@@ -64,6 +64,13 @@ def mismatch(request: ApprovalRequest, service: str, deployment: dict, replicase
     return None
 
 
+def newer_choices(request: ApprovalRequest, replicasets: dict[str, dict]) -> list[str]:
+    """Earlier releases that are newer than the target. Code allows any known release, so a person should notice this."""
+    order, every = request.order, {r.template: r for r in rollback.releases(replicasets)}
+    return [r.image for r in every.values()
+            if r.template != order.from_template and r.revision > every[order.to_template].revision]
+
+
 def differences(old: dict, new: dict) -> list[str]:
     """What really changes between two releases: they can share an image and still differ in settings."""
     before, after = (json.dumps(r["spec"]["template"], indent=1, sort_keys=True).splitlines() for r in (old, new))
@@ -99,6 +106,8 @@ async def main() -> None:
             order = request.order
             print("what changes, read from the cluster:")
             print("\n".join(differences(replicasets[order.from_template], replicasets[order.to_template])))
+            if skipped := newer_choices(request, replicasets):
+                print(f"NOTE: this goes back past newer releases: {json.dumps(skipped)}")
         if input(f"Type {args.action} to confirm: ").strip() != args.action:
             raise SystemExit("cancelled, nothing was sent")
         reply = await handle.execute_update(
