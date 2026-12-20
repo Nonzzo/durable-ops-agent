@@ -60,3 +60,9 @@
   this and the two above.
 - **The experiment's bad deploy never started.** Temporal can't load a workflow from the script being run, so the first run
   saw a missing worker where we expected wrong code. The monitor was right and the experiment was wrong.
+
+## Milestone 6
+- **An approval test failed, and the agent was right.** In the test, a person runs `undo` just after the agent's fix. Kubernetes
+  numbers releases a moment after a change, so an `undo` in that moment can pick the release already running and do
+  nothing: 3 of 6 tries when we repeated it. The test counted a change that never happened. It now waits first, and
+  fails if the person's command changes nothing. The same trap exists for a real person who runs `undo` too quickly.

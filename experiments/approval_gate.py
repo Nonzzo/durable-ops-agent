@@ -58,10 +58,17 @@ class Stage:
         self.replies.append(await send(self.handle, decision))
 
     async def someone(self, *args: str) -> None:
-        """Another person changes the release."""
+        """Another person changes the release. Waits first: right after a change, `undo` can pick the running release."""
+        await asyncio.to_thread(wait, self.cluster, self.copy)
+        before = await self.generation()
         await asyncio.to_thread(self.cluster.kubectl, *args)
         await asyncio.to_thread(wait, self.cluster, self.copy)
+        if await self.generation() == before:
+            raise RuntimeError(f"kubectl {' '.join(args)} changed nothing, so this scenario would prove nothing")
         self.others += 1
+
+    async def generation(self) -> int:
+        return (await asyncio.to_thread(deployment, self.cluster, self.service))["metadata"]["generation"]
 
     async def undo(self) -> None:
         await self.someone("rollout", "undo", f"deployment/{self.service}")
@@ -221,7 +228,7 @@ SCENARIOS: dict[str, tuple[Scenario, str, int, bool]] = {
 
 async def play(stage: Stage, scenario: Scenario) -> tuple[str, int, bool]:
     await asyncio.to_thread(break_service, stage.cluster, stage.copy)
-    before = (await asyncio.to_thread(deployment, stage.cluster, stage.service))["metadata"]["generation"]
+    before = await stage.generation()
     (VAR / f"approval-{stage.copy}.log").unlink(missing_ok=True)
     try:
         await scenario(stage)

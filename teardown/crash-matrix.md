@@ -1,6 +1,6 @@
 # Crash matrix
 
-Three agents, stopped at the same points around one rollback. 360 trials on one laptop, 2026-12-19, kind with
+Three agents, stopped at the same points around one rollback. 360 trials on one laptop, 2026-12-20, kind with
 Kubernetes 1.37.0, Temporal server 1.32.2, `temporalio` 1.38.0. The model is scripted.
 
 | Agent | Progress saved by | Rollback |
@@ -15,7 +15,7 @@ Kubernetes 1.37.0, Temporal server 1.32.2, `temporalio` 1.38.0. The model is scr
 |---|---|---|---|
 | Not at all | 0 | 0 | 0 |
 | Killed just before the rollback | 0 | 0 | 0 |
-| Killed 0 to 100 ms after sending it | 1 | 7 | 0 |
+| Killed 0 to 100 ms after sending it | 2 | 6 | 0 |
 | Killed after it, before recording it | **20** | **20** | 0 |
 | Killed 0 to 3 s into checking the fix | 0 | 0 | 0 |
 | Frozen just before the rollback, woken after the incident closed | **20** | 7 | 0 |
@@ -52,8 +52,8 @@ then wake it (`kill -CONT`).
 - The naive agent trusts its notes when it restarts. One that investigated again from scratch would avoid some of
   these failures, but not a change made between its check and its write.
 - One kind of action, one cluster node, one Temporal server that never went down.
-- These trials ran before the approval step existed. With it, the durable agent was stopped 30 more times, with no
-  damage. Killing it while it waits is covered in the [approval tests](approval-gate.md).
+- An earlier run of 360, before the approval step existed, gave the same table except for the 100 ms row (1, 7 and 0).
+- Killing the agent while it waits for approval is covered in the [approval tests](approval-gate.md).
 
 ## Reproduce
 

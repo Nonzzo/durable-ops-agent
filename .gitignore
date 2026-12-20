@@ -10,3 +10,12 @@ __pycache__/
 .DS_Store
 kubeconfig*
 initial.md
+
+teardown/video-script.md
+.env.*
+!.env.example
+.claude/settings.local.json
+*.log
+*.pem
+.idea/
+.ruff_cache/
