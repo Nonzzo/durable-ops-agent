@@ -52,7 +52,8 @@ then wake it (`kill -CONT`).
 - The naive agent trusts its notes when it restarts. One that investigated again from scratch would avoid some of
   these failures, but not a change made between its check and its write.
 - One kind of action, one cluster node, one Temporal server that never went down.
-- Stopping the agent while it waits for approval comes with the approval gate.
+- These trials ran before the approval step existed. With it, the durable agent was stopped 30 more times, with no
+  damage. Killing it while it waits is covered in the [approval tests](approval-gate.md).
 
 ## Reproduce
 

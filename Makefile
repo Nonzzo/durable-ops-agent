@@ -1,4 +1,4 @@
-.PHONY: up down test prove prove-durable matrix break temporal worker incident
+.PHONY: up down test prove prove-durable matrix break temporal worker incident approver approve reject audit prove-approval
 
 KUBECONFIG_ADMIN := $(CURDIR)/var/kubeconfig-admin
 
@@ -26,6 +26,9 @@ prove-durable:
 matrix:
 	uv run python -m experiments.matrix --trials $(or $(TRIALS),1)
 
+prove-approval:
+	uv run python -m experiments.approval_gate
+
 break:
 	uv run python -c "from experiments.rollback_crash import *; break_service(Cluster(ADMIN_KUBECONFIG), 1)"
 
@@ -37,3 +40,15 @@ worker:
 
 incident:
 	uv run python -m durable.start
+
+approver:
+	uv run python -m durable.decide create-key --name "$(NAME)"
+
+approve:
+	uv run python -m durable.decide approve --name "$(NAME)"
+
+reject:
+	uv run python -m durable.decide reject --name "$(NAME)"
+
+audit:
+	uv run python -m durable.audit

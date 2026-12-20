@@ -13,6 +13,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from durable.client import start_incident
 from durable.models import Alert
+from experiments.approver import WORKER_FLAGS, Approver
 from experiments.rollback_crash import BAD, GOOD, break_service
 from ops.cluster import ADMIN_KUBECONFIG, VAR, Cluster
 from ops.service import COPIES
@@ -29,7 +30,8 @@ SCENARIOS = {
 
 def worker(service: str, address: str, crash: str, log, module: str = "durable.worker") -> subprocess.Popen:
     return subprocess.Popen(
-        [sys.executable, "-m", module, "--service", service, "--address", address, "--crash", crash],
+        [sys.executable, "-m", module, "--service", service, "--address", address, "--crash", crash,
+         *WORKER_FLAGS],
         stdout=log, stderr=log,
     )
 
@@ -48,7 +50,8 @@ async def rollback_attempts(handle) -> int:
     return attempts
 
 
-async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, redeploy: bool, delay: float) -> dict:
+async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, redeploy: bool, delay: float,
+                approver: Approver) -> dict:
     service = f"shop-{copy}"
     await asyncio.to_thread(break_service, cluster, copy)
     before = (await asyncio.to_thread(deployment, cluster, service))["metadata"]["generation"]
@@ -56,6 +59,7 @@ async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, r
         process = worker(service, address, crash, log)
         try:
             handle = await start_incident(client, Alert(service=service))
+            approved = asyncio.create_task(approver.approve(handle))
             if crash:
                 code = await asyncio.wait_for(asyncio.to_thread(process.wait), 60)
                 if code != -9:
@@ -65,6 +69,7 @@ async def trial(cluster: Cluster, client, address: str, copy: int, crash: str, r
                 await asyncio.sleep(delay)
                 process = worker(service, address, "", log)
             outcome = await asyncio.wait_for(handle.result(), 150)
+            await approved
         finally:
             process.terminate()
             await asyncio.to_thread(process.wait)
@@ -86,6 +91,7 @@ async def main() -> None:
     args = parser.parse_args()
     cluster = Cluster(ADMIN_KUBECONFIG)
     issue_agent_kubeconfig(cluster)
+    approver = Approver()
 
     async with await WorkflowEnvironment.start_local(
         dev_server_existing_path=shutil.which("temporal"), data_converter=pydantic_data_converter,
@@ -93,7 +99,7 @@ async def main() -> None:
         address = env.client.service_client.config.target_host
 
         async def repeat(copy: int, crash: str, redeploy: bool) -> list[dict]:
-            return [await trial(cluster, env.client, address, copy, crash, redeploy, args.restart_delay)
+            return [await trial(cluster, env.client, address, copy, crash, redeploy, args.restart_delay, approver)
                     for _ in range(args.trials)]
 
         results = await asyncio.gather(*(repeat(copy, *how) for copy, how in zip(COPIES[4:], SCENARIOS.values())))

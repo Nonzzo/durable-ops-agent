@@ -15,7 +15,7 @@ Milestone 0 showed that a restored revision gets a new number, so retrying `--to
 `undo` replaces the Deployment's annotations with those saved on the old ReplicaSet. We set an annotation, ran `undo`,
 and it was gone.
 
-## 5. Approval will cover a hash of the relevant spec, not `resourceVersion`
+## 5. Approval covers the release and its revision, not `resourceVersion`
 `resourceVersion` also changes on status updates, so a crashing service would keep invalidating its own approval. It
 is still the right guard for the final write.
 
@@ -33,9 +33,9 @@ enough. It isn't: see the [crash matrix](../teardown/crash-matrix.md).
 
 No outbox: the change and its key are one write, so there is no gap between them to cover.
 
-Remaining gap: if someone runs `kubectl rollout undo` after our fix, they restore the bad release *and* erase the key. A
-retry in that moment would roll back again. Recording the Deployment's generation in the plan would close it, but would
-also refuse after harmless changes such as autoscaling. To settle with the approval gate in milestone 3.
+The gap left by milestone 1 is closed. `kubectl rollout undo` after our fix restores the bad release and erases the key,
+so the plan now also names the release's revision number. Kubernetes gives a redeployed release a new one, but not when
+it is only scaled or annotated.
 
 ## 8. One open incident per service
 The workflow ID is the service name, so a repeated alert joins the running incident and two incidents can't change the
@@ -50,6 +50,25 @@ Scale and restart come when a test needs them.
 ## 11. Faults are injected in one place, around kubectl
 Every agent talks to the cluster through the same wrapper ([ops/faults.py](../ops/faults.py)), so all are stopped at the
 same points. A process can only stop itself. The unsafe Temporal variant lives in `experiments/`, not in the agent.
+
+## 12. Approvals are signed with a key per approver (Ed25519)
+A typed name proves nothing. The signature covers the whole request, including the incident's ID, so it can't be used
+for an edited plan or another incident.
+
+## 13. The approval is checked again next to the write
+The workflow checks it when it arrives. The rollback step checks it again, because days can pass between the two, and
+because anyone who can reach Temporal could call that step directly.
+
+The images the approver saw are compared with the cluster's releases at the same point. `make approve` makes its own
+check too, with the approver's cluster access, because the plan reaches it through Temporal.
+
+## 14. Two time limits
+A request waits 4 hours for a decision by default. Once approved, the change must start within 10 minutes. After
+that, a person has to look again.
+
+## 15. The audit log is a local file with a hash chain
+Temporal's own history is deleted after a retention period, so it can't be the audit record. No record of the
+approval, no change.
 
 ## Known limit
 The agent can patch Deployments in its namespace. That permission also allows changing an image or mounting a secret,

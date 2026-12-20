@@ -5,14 +5,14 @@ import asyncio
 from temporalio import activity
 
 from durable.activities import IncidentActivities
-from durable.models import RollbackOrder
+from durable.models import SignedRequest
 from durable.worker import main
 
 
 class UndoActivities(IncidentActivities):
     @activity.defn
-    def apply_rollback(self, order: RollbackOrder) -> str:
-        return self.cluster.kubectl("rollout", "undo", f"deployment/{order.service}")
+    def apply_rollback(self, signed: SignedRequest) -> str:
+        return self.cluster.kubectl("rollout", "undo", f"deployment/{signed.request.order.service}")
 
 
 if __name__ == "__main__":

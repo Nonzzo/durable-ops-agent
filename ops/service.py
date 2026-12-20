@@ -18,6 +18,16 @@ def failures(copy: int, requests: int = 10) -> int:
     return failed
 
 
+def sustained_failures(copy: int, steady: float = 3) -> int:
+    """Failures in the first bad sample, or 0 once `steady` seconds have passed without one."""
+    deadline = time.monotonic() + steady
+    while True:
+        failed = failures(copy)
+        if failed or time.monotonic() >= deadline:
+            return failed
+        time.sleep(0.2)
+
+
 def settles_to(copy: int, healthy: bool, steady: float = 3, timeout: float = 20) -> bool:
     """True once every request has agreed for `steady` seconds.
 
